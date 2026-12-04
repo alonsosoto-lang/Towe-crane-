@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gemelo digital · Deformación de la grúa torre</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Ccircle cx=%278%27 cy=%278%27 r=%276%27 fill=%27%23f2a93b%27/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/estilo.css">
+  <script type="importmap">
+  { "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+  </script>
+</head>
+<body>
+  <main class="app">
+    <!-- ============ Panel izquierdo: material ============ -->
+    <aside class="panel panel--izq">
+      <header class="marca">
+        <span class="marca__punto" id="marca-punto"></span>
+        <div>
+          <p class="marca__titulo">Construction Deformation</p>
+          <p class="marca__sub">Introducción al Diseño Mecánico</p>
+        </div>
+      </header>
+
+      <section class="bloque">
+        <h2 class="bloque__titulo">Material de la estructura</h2>
+        <div class="materiales" id="materiales"></div>
+      </section>
+
+      <section class="bloque">
+        <div class="bloque__cab">
+          <h2 class="bloque__titulo">Propiedades</h2>
+          <button class="enlace" id="prop-restaurar" title="Volver a los valores de referencia">Restaurar</button>
+        </div>
+        <p class="mat-desc" id="mat-desc"></p>
+        <div class="campos">
+          <label class="campo"><span>Módulo de Young E (GPa)</span><input type="number" id="prop-E" step="0.1" min="0.01"></label>
+          <label class="campo"><span>Fluencia σy (MPa)</span><input type="number" id="prop-sy" step="1" min="0.1"></label>
+          <label class="campo"><span>Último σu (MPa)</span><input type="number" id="prop-su" step="1" min="0.1"></label>
+          <label class="campo"><span>Elong. a ruptura εu (%)</span><input type="number" id="prop-eu" step="0.5" min="0.1"></label>
+        </div>
+        <label class="campo campo--linea" id="factor-caja">
+          <span>Factor de impresión 3D <b id="factor-v">1.00</b></span>
+          <input type="range" id="prop-factor" min="0.4" max="1" step="0.01" value="1">
+        </label>
+        <p class="nota" id="mat-fuente"></p>
+      </section>
+
+      <details class="bloque bloque--plegable" id="geo-caja">
+        <summary>Geometría y masas <span>Avance 2 · sección 7.A</span></summary>
+        <div class="campos">
+          <label class="campo"><span>Largo de pluma L (m)</span><input type="number" data-geo="Lp" step="0.01" min="0.05"></label>
+          <label class="campo"><span>Radio de la carga a (m)</span><input type="number" data-geo="a" step="0.01" min="0.01"></label>
+          <label class="campo"><span>Perfil pluma b (mm)</span><input type="number" data-geo="bP" step="0.5" min="1"></label>
+          <label class="campo"><span>Espesor pluma t (mm)</span><input type="number" data-geo="tP" step="0.1" min="0.1"></label>
+          <label class="campo"><span>Altura mástil H (m)</span><input type="number" data-geo="H" step="0.01" min="0.05"></label>
+          <label class="campo"><span>Perfil mástil b (mm)</span><input type="number" data-geo="bM" step="0.5" min="1"></label>
+          <label class="campo"><span>Espesor mástil t (mm)</span><input type="number" data-geo="tM" step="0.1" min="0.1"></label>
+          <label class="campo"><span>Brazo contrapeso (m)</span><input type="number" data-geo="rc" step="0.01" min="0"></label>
+          <label class="campo"><span>Masa pluma (kg)</span><input type="number" data-geo="mPluma" step="0.01" min="0"></label>
+          <label class="campo"><span>Contrapeso (kg)</span><input type="number" data-geo="mContra" step="0.05" min="0"></label>
+          <label class="campo"><span>Masa mástil (kg)</span><input type="number" data-geo="mMastil" step="0.01" min="0"></label>
+        </div>
+        <button class="enlace" id="geo-restaurar">Restaurar valores del Avance 2</button>
+      </details>
+    </aside>
+
+    <!-- ============ Gemelo 3D ============ -->
+    <section class="escena" id="escena">
+      <div class="estado-banda" id="estado-banda">
+        <span class="estado-banda__punto"></span>
+        <span id="estado-texto">Zona elástica</span>
+        <span class="estado-banda__det" id="estado-det"></span>
+      </div>
+
+      <div class="vista3d">
+        <div class="segmento" role="tablist">
+          <button class="segmento__btn activo" data-vista="material">Material</button>
+          <button class="segmento__btn" data-vista="esfuerzo">Esfuerzos</button>
+        </div>
+        <label class="escala">
+          <span>Deformación <b id="escala-v">×1</b></span>
+          <input type="range" id="escala" min="0" max="1" step="0.001" value="0">
+          <span class="escala__auto"><input type="checkbox" id="escala-auto" checked> auto</span>
+        </label>
+      </div>
+
+      <div class="hud" aria-live="off">
+        <div class="hud__item"><span class="hud__k">Masa</span><span class="hud__v hud__v--real" id="hud-masa">—</span></div>
+        <div class="hud__item"><span class="hud__k">σ raíz</span><span class="hud__v" id="hud-sigma">—</span></div>
+        <div class="hud__item"><span class="hud__k">Deflexión δ</span><span class="hud__v" id="hud-delta">—</span></div>
+        <div class="hud__item"><span class="hud__k">FS crítico</span><span class="hud__v" id="hud-fs">—</span></div>
+        <div class="hud__item hud__item--chico"><span class="hud__k">Giro φ</span><span class="hud__v" id="hud-phi">0.0°</span></div>
+      </div>
+
+      <div class="leyenda-calor" id="leyenda-calor" hidden>
+        <span>σ / σy</span>
+        <div class="leyenda-calor__barra"></div>
+        <div class="leyenda-calor__marcas"><span>0</span><span>0.5</span><span>1 (fluye)</span></div>
+      </div>
+
+      <div class="carga" id="carga">
+        <div class="carga__barra"><div class="carga__relleno" id="carga-relleno"></div></div>
+        <span id="carga-texto">Cargando modelo 3D…</span>
+      </div>
+    </section>
+
+    <!-- ============ Panel derecho: carga, curva y resultados ============ -->
+    <aside class="panel">
+      <header class="panel__cab">
+        <h1>Deformación de la pluma</h1>
+        <div class="conexion" id="conexion"><i></i><span>Conectando…</span></div>
+      </header>
+
+      <!-- Carga -->
+      <section class="tarjeta">
+        <div class="tarjeta__cab">
+          <h2>Carga en el gancho</h2>
+          <div class="segmento segmento--chico" id="fuente-masa" hidden>
+            <button class="segmento__btn activo" data-fuente="manual">Deslizador</button>
+            <button class="segmento__btn" data-fuente="celda">Celda de carga</button>
+          </div>
+        </div>
+        <div class="masa">
+          <input type="number" id="masa-num" step="0.01" min="0" value="0.50">
+          <span>kg</span>
+          <span class="masa__peso" id="masa-peso">4.91 N</span>
+        </div>
+        <input type="range" id="masa" min="0" max="5" step="0.001" value="0.5">
+        <div class="marcas-masa" id="marcas-masa"></div>
+        <div class="acciones acciones--grid">
+          <button class="btn btn--chico" id="btn-descargar" title="Quitar la carga del gancho">Quitar carga</button>
+          <button class="btn btn--chico" id="btn-nominal">Carga nominal 0.5 kg</button>
+          <button class="btn btn--primario btn--chico" id="btn-ensayo">Ensayo hasta la falla</button>
+          <button class="btn btn--chico" id="btn-nueva">Nueva pieza</button>
+        </div>
+        <button class="enlace" id="btn-tara" hidden>Tara de la celda de carga</button>
+      </section>
+
+      <!-- Curva σ–ε -->
+      <section class="tarjeta">
+        <div class="tarjeta__cab">
+          <h2>Curva esfuerzo–deformación</h2>
+          <div class="segmento segmento--chico">
+            <button class="segmento__btn activo" data-curva="auto">Seguir</button>
+            <button class="segmento__btn" data-curva="completa">Completa</button>
+          </div>
+        </div>
+        <canvas class="grafica" id="curva" height="250"></canvas>
+        <div class="curva-pie">
+          <label class="check"><input type="checkbox" id="curva-otros"> Comparar con los otros materiales</label>
+          <span class="etiqueta">Fibra más esforzada · raíz de la pluma</span>
+        </div>
+        <dl class="lecturas">
+          <div><dt>σ en la raíz</dt><dd id="lec-s">—</dd></div>
+          <div><dt>ε total</dt><dd id="lec-e">—</dd></div>
+          <div><dt>ε permanente</dt><dd id="lec-ep">—</dd></div>
+          <div><dt>σ / σy</dt><dd id="lec-r">—</dd></div>
+        </dl>
+      </section>
+
+      <!-- Resultados -->
+      <section class="tarjeta">
+        <div class="tarjeta__cab">
+          <h2>Resultados en vivo</h2>
+          <span class="etiqueta" id="res-mat"></span>
+        </div>
+        <p class="resumen" id="resumen"></p>
+        <div class="kpis">
+          <div class="kpi kpi--destacado">
+            <span class="kpi__k">Masa para fluir (deformación plástica)</span>
+            <span class="kpi__v" id="k-my">—</span>
+            <span class="kpi__s" id="k-my-s">—</span>
+          </div>
+          <div class="kpi kpi--destacado">
+            <span class="kpi__k">Masa de ruptura</span>
+            <span class="kpi__v" id="k-mu">—</span>
+            <span class="kpi__s" id="k-mu-s">—</span>
+          </div>
+          <div class="kpi"><span class="kpi__k">Deflexión en la punta δ</span><span class="kpi__v" id="k-d">—</span><span class="kpi__s" id="k-d-s">—</span></div>
+          <div class="kpi"><span class="kpi__k">Deflexión permanente</span><span class="kpi__v" id="k-dr">—</span><span class="kpi__s" id="k-dr-s">al quitar la carga</span></div>
+          <div class="kpi"><span class="kpi__k">FS flexión (pluma)</span><span class="kpi__v" id="k-fs">—</span><span class="kpi__s" id="k-fs-s">σy / σmáx</span></div>
+          <div class="kpi"><span class="kpi__k">FS pandeo (mástil)</span><span class="kpi__v" id="k-fp">—</span><span class="kpi__s" id="k-fp-s">—</span></div>
+          <div class="kpi"><span class="kpi__k">Momento volcador</span><span class="kpi__v" id="k-mv">—</span><span class="kpi__s" id="k-mv-s">—</span></div>
+          <div class="kpi"><span class="kpi__k">Mástil σ (axial + flexión)</span><span class="kpi__v" id="k-sm">—</span><span class="kpi__s" id="k-sm-s">—</span></div>
+        </div>
+        <p class="critico" id="critico"></p>
+      </section>
+
+      <!-- Comparación -->
+      <section class="tarjeta">
+        <div class="tarjeta__cab">
+          <h2>Comparación de materiales</h2>
+          <span class="etiqueta">misma geometría</span>
+        </div>
+        <table class="tabla" id="tabla-comp">
+          <thead><tr><th>Material</th><th>E (GPa)</th><th>δ con la carga</th><th>Fluye con</th><th>Rompe con</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="ayuda">Haga clic en un renglón para seleccionar ese material.</p>
+      </section>
+
+      <!-- Medición física -->
+      <section class="tarjeta">
+        <div class="tarjeta__cab">
+          <h2>Comparar con la prueba física</h2>
+          <span class="etiqueta">Etapa 5</span>
+        </div>
+        <p class="ayuda">Cuelguen la masa en la grúa real, midan la deflexión de la punta y regístrenla junto a la teórica.</p>
+        <div class="campos">
+          <label class="campo"><span>Masa colgada (kg)</span><input type="number" id="med-masa" step="0.01" min="0"></label>
+          <label class="campo"><span>Deflexión medida (mm)</span><input type="number" id="med-delta" step="0.1" min="0"></label>
+        </div>
+        <div class="acciones">
+          <button class="btn btn--secundario btn--chico" id="med-agregar">Agregar medición</button>
+          <button class="btn btn--secundario btn--chico" id="med-csv" disabled>Exportar CSV</button>
+        </div>
+        <table class="tabla" id="tabla-med" hidden>
+          <thead><tr><th>Material</th><th>Masa</th><th>δ medida</th><th>δ teórica</th><th>Error</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </section>
+
+      <!-- Memoria -->
+      <section class="tarjeta">
+        <details class="memoria" id="memoria-caja">
+          <summary>Memoria de cálculo <span>con los números de esta prueba</span></summary>
+          <div class="memoria__cuerpo" id="memoria"></div>
+        </details>
+        <div class="acciones">
+          <button class="btn btn--secundario btn--chico" id="btn-memoria">Exportar memoria (.md)</button>
+          <button class="btn btn--secundario btn--chico" id="btn-captura">Captura de la grúa (.png)</button>
+        </div>
+      </section>
+
+      <!-- Control de la grúa -->
+      <section class="tarjeta" id="control">
+        <div class="tarjeta__cab">
+          <h2>Movimiento de la grúa</h2>
+          <span class="etiqueta" id="control-etq">Potenciómetros (simulador)</span>
+        </div>
+        <div id="simulador" hidden>
+          <label class="deslizador">
+            <span>Servo de giro <b id="sim-giro-v">90°</b></span>
+            <input type="range" id="sim-giro" min="0" max="180" step="0.5" value="90">
+          </label>
+          <label class="deslizador">
+            <span>Servo de altura <b id="sim-altura-v">0°</b></span>
+            <input type="range" id="sim-altura" min="0" max="180" step="1" value="0">
+          </label>
+        </div>
+        <dl class="lecturas lecturas--3">
+          <div><dt>Giro φ</dt><dd id="lec-phi">—</dd></div>
+          <div><dt>Hilo L</dt><dd id="lec-L">—</dd></div>
+          <div><dt>Altura z</dt><dd id="lec-z">—</dd></div>
+        </dl>
+      </section>
+    </aside>
+  </main>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
